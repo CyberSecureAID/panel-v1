@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rewards · Lote A</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0b0e;
+    color: #e8eaf0;
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 40px 20px;
+  }
+  h1 { font-size: 13px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: #5a5f72; }
+  .card {
+    width: 100%; max-width: 400px;
+    background: #111318;
+    border: 1px solid #1e2028;
+    border-radius: 12px;
+    padding: 28px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .status { font-size: 11px; color: #5a5f72; text-align: center; min-height: 16px; }
+  .status.ok  { color: #00c97a; }
+  .status.err { color: #ff4d6a; }
+  .btn {
+    width: 100%; padding: 14px; border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; cursor: pointer; border: none; transition: all .15s;
+  }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn-connect { background: #1e2028; color: #e8eaf0; border: 1px solid #2a2d38; }
+  .btn-connect:hover:not(:disabled) { border-color: #00e5a0; color: #00e5a0; }
+  .btn-pay { background: #00e5a0; color: #000; }
+  .btn-pay:hover:not(:disabled) { background: #00ffb3; box-shadow: 0 4px 20px rgba(0,229,160,0.3); }
+  .range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field label { display: block; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: #5a5f72; margin-bottom: 6px; }
+  .field input {
+    width: 100%; background: #0a0b0e; border: 1px solid #2a2d38;
+    border-radius: 6px; padding: 10px 12px; color: #e8eaf0;
+    font-family: 'JetBrains Mono', monospace; font-size: 14px; outline: none; transition: border-color .15s;
+  }
+  .field input:focus { border-color: #00e5a0; }
+  .divider { height: 1px; background: #1e2028; }
+  .tx-link { color: #0066ff; font-size: 10px; word-break: break-all; text-align: center; text-decoration: none; }
+  .tx-link:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<h1>Rewards · Lote A · 1–200</h1>
+
+<div class="card">
+  <div class="status" id="status">Sin conectar</div>
+  <button class="btn btn-connect" id="btnConnect">Conectar MetaMask</button>
+  <div class="divider"></div>
+  <div class="range-row">
+    <div class="field">
+      <label>Desde</label>
+      <input type="number" id="fromIndex" value="0" min="0" max="199">
+    </div>
+    <div class="field">
+      <label>Hasta</label>
+      <input type="number" id="toIndex" value="49" min="0" max="199">
+    </div>
+  </div>
+  <button class="btn btn-pay" id="btnPay" disabled>Pagar</button>
+  <a class="tx-link" id="txLink" href="#" target="_blank" style="display:none"></a>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+<script>
+const CONTRACT = "0xFDd2A6240b1967EDC03B2F551aAe4f5Ce38229a5";
+const ABI = [
+  "function distributeRewards(uint256 fromIndex, uint256 toIndex)"
+];
+
+let signer, contract;
+
+function setStatus(msg, cls) {
+  const el = document.getElementById("status");
+  el.textContent = msg;
+  el.className = "status " + (cls || "");
+}
+
+document.getElementById("btnConnect").addEventListener("click", async () => {
+  let provider = null;
+
+  if (window.ethereum?.providers?.length) {
+    provider = window.ethereum.providers.find(p => p.isMetaMask && !p.isCoinbaseWallet)
+            || window.ethereum.providers.find(p => p.isMetaMask);
+  } else if (window.ethereum) {
+    provider = window.ethereum;
+  }
+
+  if (!provider) { setStatus("MetaMask no encontrado", "err"); return; }
+
+  try {
+    await provider.request({ method: "eth_requestAccounts" });
+    const ethersProvider = new ethers.BrowserProvider(provider);
+    signer = await ethersProvider.getSigner();
+    contract = new ethers.Contract(CONTRACT, ABI, signer);
+
+    const addr = await signer.getAddress();
+    setStatus(addr.slice(0,6) + "..." + addr.slice(-4) + " · conectado", "ok");
+    document.getElementById("btnConnect").textContent = "✓ Conectado";
+    document.getElementById("btnConnect").disabled = true;
+    document.getElementById("btnPay").disabled = false;
+  } catch(e) {
+    setStatus("Error: " + (e.message || "rechazado"), "err");
+  }
+});
+
+document.getElementById("btnPay").addEventListener("click", async () => {
+  const from = parseInt(document.getElementById("fromIndex").value);
+  const to   = parseInt(document.getElementById("toIndex").value);
+
+  if (isNaN(from) || isNaN(to) || from < 0 || to > 199 || from > to) {
+    setStatus("Rango inválido (0–199)", "err");
+    return;
+  }
+
+  const btn = document.getElementById("btnPay");
+  btn.disabled = true;
+  btn.textContent = "Esperando...";
+  setStatus("Confirma en MetaMask...", "");
+
+  try {
+    const tx = await contract.distributeRewards(from, to);
+    setStatus("TX enviada, esperando confirmación...", "");
+    await tx.wait();
+    setStatus("✓ Pagado correctamente", "ok");
+
+    const link = document.getElementById("txLink");
+    link.href = "https://bscscan.com/tx/" + tx.hash;
+    link.textContent = "Ver TX: " + tx.hash.slice(0,20) + "...";
+    link.style.display = "block";
+  } catch(e) {
+    setStatus("Error: " + (e.reason || e.message || "TX rechazada"), "err");
+  }
+
+  btn.textContent = "Pagar";
+  btn.disabled = false;
+});
+</script>
+</body>
+</html>
